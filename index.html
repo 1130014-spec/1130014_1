@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>益智拼圖遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --board-size: 400px;
+            --tile-size: calc(var(--board-size) / 4);
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .puzzle-board {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            width: var(--board-size);
+            height: var(--board-size);
+            background-color: #a3b18a;
+            border-radius: 8px;
+            padding: 10px;
+            gap: 10px;
+            position: relative;
+        }
+        .puzzle-tile {
+            width: var(--tile-size);
+            height: var(--tile-size);
+            background-color: #344e41;
+            color: #dad7cd;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2rem;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            position: absolute;
+        }
+        .puzzle-tile:hover {
+            transform: scale(1.05);
+            background-color: #3a5a40;
+        }
+        .empty {
+            background-color: transparent;
+            box-shadow: none;
+            cursor: default;
+        }
+         @media (max-width: 480px) {
+            :root {
+                --board-size: 90vw;
+            }
+            .puzzle-tile {
+                font-size: 1.5rem;
+            }
+        }
+        .modal {
+            transition: opacity 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-[#588157] flex flex-col justify-center items-center min-h-screen p-4">
+
+    <div class="text-center mb-6">
+        <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">益智拼圖遊戲</h1>
+        <p class="text-lg text-[#dad7cd]">將數字由 1 到 15 排列整齊！</p>
+    </div>
+
+    <div id="game-container" class="bg-[#a3b18a] p-4 md:p-6 rounded-xl shadow-2xl w-full max-w-[450px]">
+        <div class="flex justify-between items-center mb-4 text-[#344e41] font-bold text-lg">
+            <div>關卡: <span id="level">1</span></div>
+            <div>步數: <span id="moves">0</span></div>
+            <div>剩餘時間: <span id="time-left">600</span>s</div>
+        </div>
+        <div id="puzzle-board" class="puzzle-board mx-auto"></div>
+    </div>
+
+    <button id="reset-button" class="mt-6 bg-[#3a5a40] text-white py-3 px-8 rounded-lg text-xl font-semibold shadow-lg hover:bg-[#344e41] transition-colors duration-200">
+        重新開始
+    </button>
+    
+    <!-- Win Modal -->
+    <div id="win-modal" class="modal hidden fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center z-50">
+        <div class="bg-white p-8 rounded-lg text-center shadow-xl transform scale-95 transition-transform duration-300">
+            <h2 class="text-3xl font-bold text-green-600 mb-4">過關！</h2>
+            <p id="win-stats" class="text-lg text-gray-700 mb-6"></p>
+            <button id="next-level-button" class="bg-green-500 text-white py-2 px-6 rounded-lg text-lg hover:bg-green-600 transition-colors">下一關</button>
+        </div>
+    </div>
+    
+    <!-- Game Over Modal -->
+    <div id="game-over-modal" class="modal hidden fixed inset-0 bg-black bg-opacity-70 flex justify-center items-center z-50">
+        <div class="bg-white p-8 rounded-lg text-center shadow-xl transform scale-95 transition-transform duration-300">
+            <h2 class="text-3xl font-bold text-red-600 mb-4">時間到！</h2>
+            <p class="text-lg text-gray-700 mb-2">遊戲結束。</p>
+            <p id="game-over-stats" class="text-md text-gray-600 mb-6"></p>
+            <button id="restart-button" class="bg-blue-500 text-white py-2 px-6 rounded-lg text-lg hover:bg-blue-600 transition-colors">再試一次</button>
+        </div>
+    </div>
+
+    <script>
+        const boardElement = document.getElementById('puzzle-board');
+        const movesElement = document.getElementById('moves');
+        const timeLeftElement = document.getElementById('time-left');
+        const levelElement = document.getElementById('level');
+        const resetButton = document.getElementById('reset-button');
+        
+        const winModal = document.getElementById('win-modal');
+        const nextLevelButton = document.getElementById('next-level-button');
+        const winStatsElement = document.getElementById('win-stats');
+
+        const gameOverModal = document.getElementById('game-over-modal');
+        const restartButton = document.getElementById('restart-button');
+        const gameOverStatsElement = document.getElementById('game-over-stats');
+
+        const SIZE = 4;
+        const INITIAL_TIME = 600; // 從 60 改為 600
+        const TIME_BONUS = 25;
+
+        let board = [];
+        let emptyPos = { row: 0, col: 0 };
+        let moves = 0;
+        let timeLeft = INITIAL_TIME;
+        let level = 1;
+        let countdownInterval;
+        let gameStarted = false;
+
+        function createTile(num, row, col) {
+            const tile = document.createElement('div');
+            tile.classList.add('puzzle-tile');
+            if (num === null) {
+                tile.classList.add('empty');
+                tile.dataset.value = 'empty';
+            } else {
+                tile.textContent = num;
+                tile.dataset.value = num;
+            }
+            // Use translate for positioning, ensuring it's relative to the gap
+            tile.style.transform = `translate(calc(${col * 100}% + ${col * 10}px), calc(${row * 100}% + ${row * 10}px))`;
+            tile.style.width = `calc(var(--board-size) / ${SIZE} - 10px)`;
+            tile.style.height = `calc(var(--board-size) / ${SIZE} - 10px)`;
+            return tile;
+        }
+        
+        function renderBoard() {
+            boardElement.innerHTML = '';
+            for (let i = 0; i < SIZE; i++) {
+                for (let j = 0; j < SIZE; j++) {
+                    const value = board[i][j];
+                    const tile = createTile(value, i, j);
+                    boardElement.appendChild(tile);
+                }
+            }
+        }
+
+        function isSolvable(arr) {
+            let inversions = 0;
+            const flatArr = arr.flat().filter(val => val !== null);
+            for (let i = 0; i < flatArr.length - 1; i++) {
+                for (let j = i + 1; j < flatArr.length; j++) {
+                    if (flatArr[i] > flatArr[j]) {
+                        inversions++;
+                    }
+                }
+            }
+            const emptyRow = arr.findIndex(row => row.includes(null));
+            if (SIZE % 2 === 0) { // Even grid
+                return (inversions + emptyRow) % 2 !== 0;
+            } else { // Odd grid
+                return inversions % 2 === 0;
+            }
+        }
+        
+        function setupLevel() {
+            gameStarted = false;
+            clearInterval(countdownInterval);
+            
+            moves = 0;
+            movesElement.textContent = moves;
+            levelElement.textContent = level;
+            timeLeftElement.textContent = timeLeft;
+            
+            winModal.classList.add('hidden');
+            gameOverModal.classList.add('hidden');
+            
+            let numbers;
+            do {
+                numbers = Array.from({ length: SIZE * SIZE - 1 }, (_, i) => i + 1)
+                                .sort(() => Math.random() - 0.5);
+                numbers.push(null);
+
+                board = [];
+                for (let i = 0; i < SIZE; i++) {
+                    board.push(numbers.slice(i * SIZE, (i + 1) * SIZE));
+                }
+            } while (!isSolvable(board));
+
+            for (let i = 0; i < SIZE; i++) {
+                for (let j = 0; j < SIZE; j++) {
+                    if (board[i][j] === null) {
+                        emptyPos = { row: i, col: j };
+                        break;
+                    }
+                }
+            }
+            renderBoard();
+        }
+
+        function startGame() {
+            level = 1;
+            timeLeft = INITIAL_TIME;
+            setupLevel();
+        }
+
+        function startCountdown() {
+            if (gameStarted) return;
+            gameStarted = true;
+            countdownInterval = setInterval(() => {
+                timeLeft--;
+                timeLeftElement.textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    gameOver();
+                }
+            }, 1000);
+        }
+
+        function gameOver() {
+            clearInterval(countdownInterval);
+            gameStarted = false;
+            gameOverStatsElement.textContent = `您到達了第 ${level} 關。`;
+            gameOverModal.classList.remove('hidden');
+            setTimeout(() => gameOverModal.querySelector('div').style.transform = 'scale(1)', 10);
+        }
+
+        function getTilePosition(tileValue) {
+            for (let i = 0; i < SIZE; i++) {
+                for (let j = 0; j < SIZE; j++) {
+                    if (board[i][j] == tileValue) return { row: i, col: j };
+                }
+            }
+            return null;
+        }
+        
+        function moveTile(tileValue) {
+            if (!gameStarted) startCountdown();
+
+            const tilePos = getTilePosition(tileValue);
+            if (!tilePos) return;
+
+            const dr = Math.abs(tilePos.row - emptyPos.row);
+            const dc = Math.abs(tilePos.col - emptyPos.col);
+
+            if ((dr === 1 && dc === 0) || (dr === 0 && dc === 1)) {
+                board[emptyPos.row][emptyPos.col] = board[tilePos.row][tilePos.col];
+                board[tilePos.row][tilePos.col] = null;
+                emptyPos = tilePos;
+                moves++;
+                movesElement.textContent = moves;
+                renderBoard();
+                checkWin();
+            }
+        }
+        
+        function checkWin() {
+            const flatBoard = board.flat();
+            for (let i = 0; i < SIZE * SIZE - 1; i++) {
+                if (flatBoard[i] !== i + 1) return;
+            }
+
+            if(flatBoard[SIZE * SIZE -1] === null) {
+                clearInterval(countdownInterval);
+                gameStarted = false;
+                
+                winStatsElement.textContent = `您用了 ${moves} 步完成第 ${level} 關！`;
+                winModal.classList.remove('hidden');
+                setTimeout(() => winModal.querySelector('div').style.transform = 'scale(1)', 10);
+
+                level++;
+                timeLeft += TIME_BONUS;
+            }
+        }
+        
+        boardElement.addEventListener('click', (e) => {
+            if (e.target.classList.contains('puzzle-tile') && !e.target.classList.contains('empty')) {
+                const value = parseInt(e.target.dataset.value);
+                moveTile(value);
+            }
+        });
+
+        resetButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+        nextLevelButton.addEventListener('click', setupLevel);
+
+        startGame();
+    </script>
+</body>
+</html>
+
